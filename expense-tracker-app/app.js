@@ -3385,7 +3385,7 @@ function initFirebase() {
     const refreshOnResume = async () => {
       if (document.visibilityState === 'hidden' || !firestoreDb || !currentUser) return;
       try {
-        const snap = await firestoreDb.collection('users').doc(currentUser.uid).get();
+        const snap = await firestoreDb.collection('users').doc(currentUser.uid).get({ source: 'server' });
         if (snap.exists && Array.isArray(snap.data().transactions)) {
           applyCloudData(snap.data());
         }
