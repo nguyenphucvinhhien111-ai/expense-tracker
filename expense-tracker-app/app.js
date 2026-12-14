@@ -3341,6 +3341,7 @@ const firebaseConfig = {
 let firebaseApp = null;
 let firebaseAuth = null;
 let firestoreDb = null;
+let unsubscribeCloudSync = null;
 let currentUser = null;
 let authMode = 'login'; // 'login' | 'register'
 
@@ -3369,6 +3370,10 @@ function initFirebase() {
 
     // Lắng nghe trạng thái đăng nhập
     firebaseAuth.onAuthStateChanged((user) => {
+      if (unsubscribeCloudSync) {
+        unsubscribeCloudSync();
+        unsubscribeCloudSync = null;
+      }
       currentUser = user;
       updateAuthUI(user);
       if (user) {
@@ -3462,41 +3467,64 @@ async function syncToCloud() {
   }
 }
 
-async function syncFromCloud(user) {
+function applyCloudData(data) {
+  if (Array.isArray(data.transactions)) {
+    State.transactions = data.transactions.map(normalizeTransaction);
+  }
+  State.debts = Array.isArray(data.debts) ? data.debts : [];
+  if (Array.isArray(data.assets)) {
+    State.assets = data.assets;
+  }
+  if (typeof data.initialBalance === 'number') {
+    State.initialBalance = data.initialBalance;
+  }
+  saveDataLocally();
+  renderApp();
+}
+
+function syncFromCloud(user) {
   if (!firestoreDb || !user) return;
-  try {
-    setSyncBadge('Đang nạp dữ liệu...', '#6366f1');
-    const docRef = firestoreDb.collection('users').doc(user.uid);
-    const docSnap = await docRef.get();
+  if (unsubscribeCloudSync) {
+    unsubscribeCloudSync();
+    unsubscribeCloudSync = null;
+  }
+
+  setSyncBadge('Đang nạp dữ liệu...', '#6366f1');
+  const docRef = firestoreDb.collection('users').doc(user.uid);
+  let isInitialSnapshot = true;
+
+  unsubscribeCloudSync = docRef.onSnapshot(async (docSnap) => {
+    const initial = isInitialSnapshot;
+    isInitialSnapshot = false;
+
+    if (!initial && docSnap.metadata.hasPendingWrites) {
+      return;
+    }
 
     if (docSnap.exists) {
       const data = docSnap.data();
       if (Array.isArray(data.transactions)) {
-        if (State.transactions.length === 0 && (!State.debts || State.debts.length === 0)) {
-          // Máy chưa có dữ liệu, nạp luôn từ đám mây (hoàn toàn tự động, im lặng khi mở app)
-          State.transactions = data.transactions.map(normalizeTransaction);
-          State.debts = Array.isArray(data.debts) ? data.debts : [];
-          if (Array.isArray(data.assets)) {
-            State.assets = data.assets;
+        if (initial) {
+          if (State.transactions.length === 0 && (!State.debts || State.debts.length === 0)) {
+            // Máy chưa có dữ liệu, nạp luôn từ đám mây (hoàn toàn tự động, im lặng khi mở app)
+            applyCloudData(data);
+            showToast(`☁️ Đã đồng bộ ${data.transactions.length} giao dịch từ đám mây!`);
+          } else {
+            // Máy đã có dữ liệu: đồng bộ ngầm an toàn, TUYỆT ĐỐI KHÔNG hiện popup confirm() làm phiền khi mở app!
+            await syncToCloud();
           }
-          if (typeof data.initialBalance === 'number') {
-            State.initialBalance = data.initialBalance;
-          }
-          saveDataLocally();
-          renderApp();
-          showToast(`☁️ Đã đồng bộ ${data.transactions.length} giao dịch từ đám mây!`);
         } else {
-          // Máy đã có dữ liệu: đồng bộ ngầm an toàn, TUYỆT ĐỐI KHÔNG hiện popup confirm() làm phiền khi mở app!
-          await syncToCloud();
+          // Cập nhật realtime từ thiết bị khác
+          applyCloudData(data);
         }
       }
-    } else {
+    } else if (initial) {
       // Đám mây chưa có dữ liệu, tải dữ liệu hiện tại trong máy lên mây
       await syncToCloud();
       showToast('☁️ Đã sao lưu dữ liệu máy lên tài khoản đám mây!');
     }
     setSyncBadge('🟢 Đã đồng bộ', '#10b981');
-  } catch (err) {
+  }, (err) => {
     console.error('Lỗi đồng bộ từ mây:', err);
     setSyncBadge('Lỗi đồng bộ', '#f43f5e');
     const msg = String(err.message || '');
@@ -3505,7 +3533,7 @@ async function syncFromCloud(user) {
     } else if (err.code === 'not-found' || msg.includes('NOT_FOUND') || msg.includes('does not exist') || msg.includes('404')) {
       showToast('❌ Chưa tạo Firestore Database trên Firebase Console!');
     }
-  }
+  });
 }
 
 let pendingCloudData = null;
