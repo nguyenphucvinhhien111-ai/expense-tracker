@@ -3504,18 +3504,9 @@ function syncFromCloud(user) {
     if (docSnap.exists) {
       const data = docSnap.data();
       if (Array.isArray(data.transactions)) {
+        applyCloudData(data);
         if (initial) {
-          if (State.transactions.length === 0 && (!State.debts || State.debts.length === 0)) {
-            // Máy chưa có dữ liệu, nạp luôn từ đám mây (hoàn toàn tự động, im lặng khi mở app)
-            applyCloudData(data);
-            showToast(`☁️ Đã đồng bộ ${data.transactions.length} giao dịch từ đám mây!`);
-          } else {
-            // Máy đã có dữ liệu: đồng bộ ngầm an toàn, TUYỆT ĐỐI KHÔNG hiện popup confirm() làm phiền khi mở app!
-            await syncToCloud();
-          }
-        } else {
-          // Cập nhật realtime từ thiết bị khác
-          applyCloudData(data);
+          showToast(`☁️ Đã đồng bộ ${data.transactions.length} giao dịch từ đám mây!`);
         }
       }
     } else if (initial) {
