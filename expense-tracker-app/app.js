@@ -3381,6 +3381,19 @@ function initFirebase() {
       }
     });
 
+    // Tự động kéo dữ liệu mới nhất khi mở lại app từ nền (Android WebView hay ngắt Long Polling khi chạy ngầm)
+    const refreshOnResume = async () => {
+      if (document.visibilityState === 'hidden' || !firestoreDb || !currentUser) return;
+      try {
+        const snap = await firestoreDb.collection('users').doc(currentUser.uid).get();
+        if (snap.exists && Array.isArray(snap.data().transactions)) {
+          applyCloudData(snap.data());
+        }
+      } catch (_) {}
+    };
+    document.addEventListener('visibilitychange', refreshOnResume);
+    window.addEventListener('focus', refreshOnResume);
+
     setupCloudEventListeners();
   } catch (err) {
     console.warn('Lỗi khởi tạo Firebase:', err);
